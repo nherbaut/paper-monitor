@@ -189,23 +189,25 @@ public class PaperRepository implements PanacheRepository<Paper> {
         return counts;
     }
 
-    public Map<Long, Map<String, Long>> countRssByLogicalFeedAndStatus(List<Long> logicalFeedIds) {
-        if (logicalFeedIds == null || logicalFeedIds.isEmpty()) {
-            return Map.of();
-        }
+    public Map<Long, Long> countRssIntakeByLogicalFeed(List<LogicalFeed> logicalFeeds) {
+        if (logicalFeeds.isEmpty()) return Map.of();
+        Map<Long, LogicalFeed> byId = logicalFeeds.stream().collect(
+                java.util.stream.Collectors.toMap(feed -> feed.id, feed -> feed));
         List<Object[]> rows = getEntityManager().createQuery(
-                        "select p.logicalFeed.id, p.status, count(p) "
+                        "select p.logicalFeed.id, p.status, f.intakeState, count(p) "
                                 + "from Paper p join p.feed f "
-                                + "where p.logicalFeed.id in :logicalFeedIds "
+                                + "where p.logicalFeed.id in :ids "
                                 + "and (f.url like 'http://%' or f.url like 'https://%') "
-                                + "group by p.logicalFeed.id, p.status",
-                        Object[].class)
-                .setParameter("logicalFeedIds", logicalFeedIds)
-                .getResultList();
-        Map<Long, Map<String, Long>> counts = new LinkedHashMap<>();
+                                + "group by p.logicalFeed.id, p.status, f.intakeState", Object[].class)
+                .setParameter("ids", byId.keySet()).getResultList();
+        Map<Long, Long> counts = new LinkedHashMap<>();
         for (Object[] row : rows) {
-            counts.computeIfAbsent((Long) row[0], ignored -> new LinkedHashMap<>())
-                    .put((String) row[1], (Long) row[2]);
+            LogicalFeed feed = byId.get((Long) row[0]);
+            String intake = row[2] == null || ((String) row[2]).isBlank()
+                    ? feed.initialPaperStatus() : (String) row[2];
+            if (feed.pollingIntakeStates().contains(intake) && intake.equals(row[1])) {
+                counts.merge(feed.id, (Long) row[3], Long::sum);
+            }
         }
         return counts;
     }

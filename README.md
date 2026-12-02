@@ -426,3 +426,19 @@ Image names follow this pattern:
 For the Quarkus app specifically, the image name is:
 
 - `<DOCKERHUB_NAMESPACE>/paper-monitor-app:<IMAGE_TAG>`
+
+
+## RSS source intake state
+
+In **Admin → Paper Feed Management → RSS feeds**, use **New papers enter state**
+when adding or editing a source. The default inherits the paper feed's initial
+workflow state. To route gray-literature reports separately, select
+`IDENTIFICATION/OTHER_IDENTIFIED` for that source.
+
+This setting applies to newly polled papers. Existing paper states are preserved.
+The classification queue, new-paper badges, filters, and dashboard counts follow
+each source's configured intake state. States requiring classification reasons
+are excluded from the dropdown because RSS polling cannot supply those reasons.
+If the configured state is removed from the workflow, polling reports an error
+until another state or the paper-feed default is selected. Backups preserve the
+source setting; older backups inherit the paper-feed default.

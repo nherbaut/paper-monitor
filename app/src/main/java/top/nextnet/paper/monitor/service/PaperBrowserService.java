@@ -39,7 +39,7 @@ public class PaperBrowserService {
         TypedQuery<Object[]> statement = entityManager.createQuery(
                 "select p.id, p.logicalFeed.id, p.logicalFeed.name, p.status, p.recordType, "
                         + "p.uploadedPdfPath, p.title, p.authors, p.publishedOn, p.publisher, "
-                        + "f.name, f.url, p.summary, p.sourceLink, p.openAccessLink, p.tags, p.discoveredAt "
+                        + "f.name, f.url, p.summary, p.sourceLink, p.openAccessLink, p.tags, p.discoveredAt, f.intakeState "
                         + "from Paper p join p.feed f " + built.where() + " " + orderBy(), Object[].class);
         bind(statement, built.parameters());
         List<BrowserPaper> rows = statement.setMaxResults(limit + 1).getResultList().stream()
@@ -74,7 +74,7 @@ public class PaperBrowserService {
     public List<Facet> facets(LogicalFeed feed, Query activeQuery) {
         BuiltQuery built = buildQuery(feed, activeQuery, null, true);
         TypedQuery<Object[]> statement = entityManager.createQuery(
-                "select p.tags, p.status, p.uploadedPdfPath, p.sourceLink, p.openAccessLink, f.url "
+                "select p.tags, p.status, p.uploadedPdfPath, p.sourceLink, p.openAccessLink, f.url, f.intakeState "
                         + "from Paper p join p.feed f " + built.where(), Object[].class);
         bind(statement, built.parameters());
 
@@ -86,6 +86,7 @@ public class PaperBrowserService {
         Map<String, TagCount> tagCounts = new LinkedHashMap<>();
         List<String> workflowStates = feed.workflowStateList();
         String initialStatus = WorkflowStateConfig.normalizeStateId(feed.initialPaperStatus());
+        List<String> intakeStates = feed.pollingIntakeStates();
         long pdfCount = 0L;
         long newCount = 0L;
         for (Object[] row : statement.getResultList()) {
@@ -95,7 +96,10 @@ public class PaperBrowserService {
             }
             if (activeState != null && !stateMatches(status, activeState)) continue;
             if (row[2] != null) pdfCount += 1L;
-            if (status != null && WorkflowStateConfig.normalizeStateId(status).equals(initialStatus)
+            if (status != null && intakeStates.contains(WorkflowStateConfig.normalizeStateId(status))
+                    && WorkflowStateConfig.normalizeStateId(status).equals(
+                    row[6] == null || ((String) row[6]).isBlank() ? initialStatus
+                            : WorkflowStateConfig.normalizeStateId((String) row[6]))
                     && isRssUrl((String) row[5])) {
                 newCount += 1L;
             }
@@ -152,9 +156,11 @@ public class PaperBrowserService {
                 predicates.add("p.status in :classificationStates");
                 parameters.put("classificationStates", query.classificationStates());
             } else {
-                predicates.add("p.status = :initialStatus");
+                predicates.add("p.status = coalesce(nullif(f.intakeState, ''), :initialStatus)");
                 predicates.add("(f.url like 'http://%' or f.url like 'https://%')");
                 parameters.put("initialStatus", feed.initialPaperStatus());
+                predicates.add("p.status in :validIntakeStates");
+                parameters.put("validIntakeStates", feed.pollingIntakeStates());
             }
         } else if (query.status() != null && !query.status().isBlank()) {
             String status = WorkflowStateConfig.normalizeStateId(query.status());
@@ -198,9 +204,11 @@ public class PaperBrowserService {
             } else if ("has-pdf".equals(tag)) {
                 predicates.add("p.uploadedPdfPath is not null");
             } else if ("new-papers".equals(tag)) {
-                predicates.add("p.status = :" + parameter);
+                predicates.add("p.status = coalesce(nullif(f.intakeState, ''), :" + parameter + ")");
                 predicates.add("(f.url like 'http://%' or f.url like 'https://%')");
                 parameters.put(parameter, feed.initialPaperStatus());
+                predicates.add("p.status in :validIntakeStates");
+                parameters.put("validIntakeStates", feed.pollingIntakeStates());
             } else if ("arxiv".equalsIgnoreCase(tag)) {
                 predicates.add("(" + storedTagPredicate(parameter)
                         + " or lower(p.sourceLink) like '%arxiv.org%' or lower(coalesce(p.openAccessLink, '')) like '%arxiv.org%')");
@@ -251,7 +259,7 @@ public class PaperBrowserService {
                 (Long) row[0], (Long) row[1], (String) row[2], (String) row[3], (String) row[4],
                 (String) row[5], (String) row[6], (String) row[7], (LocalDate) row[8], (String) row[9],
                 (String) row[10], (String) row[11], (String) row[12], (String) row[13], (String) row[14],
-                (String) row[15], (Instant) row[16]);
+                (String) row[15], (Instant) row[16], (String) row[17]);
     }
 
     private String encodeCursor(BrowserPaper paper) {
@@ -403,7 +411,7 @@ public class PaperBrowserService {
     public record BrowserPaper(Long id, Long logicalFeedId, String logicalFeedName, String status, String recordType,
                                String uploadedPdfPath, String title, String authors, LocalDate publishedOn,
                                String publisher, String feedName, String feedUrl, String summary, String sourceLink,
-                               String openAccessLink, String storedTags, Instant discoveredAt) {
+                               String openAccessLink, String storedTags, Instant discoveredAt, String intakeState) {
         public String topLevelStatus() {
             String value = status == null || status.isBlank() ? "NEW" : status;
             int separator = value.indexOf('/');

@@ -2321,6 +2321,7 @@ public class HomeResource {
             @RestForm("name") String name,
             @RestForm("url") String url,
             @RestForm("pollIntervalMinutes") Integer pollIntervalMinutes,
+            @RestForm("intakeState") String intakeState,
             @RestForm("logicalFeedId") Long logicalFeedId,
             @RestForm("returnTo") String returnTo
     ) {
@@ -2330,6 +2331,7 @@ public class HomeResource {
         feed.url = url == null ? null : url.trim();
         feed.pollIntervalMinutes = pollIntervalMinutes == null ? 60 : pollIntervalMinutes;
         feed.logicalFeed = logicalFeed;
+        configureSourceIntakeState(feed, intakeState);
         feedRepository.persist(feed);
         paperGitSyncService.syncLogicalFeed(logicalFeed);
         String fallbackReturnTo = "/?logicalFeedId=" + logicalFeed.id;
@@ -2345,6 +2347,7 @@ public class HomeResource {
             @RestForm("name") String name,
             @RestForm("url") String url,
             @RestForm("pollIntervalMinutes") Integer pollIntervalMinutes,
+            @RestForm("intakeState") String intakeState,
             @RestForm("logicalFeedId") Long logicalFeedId
     ) {
         Feed feed = logicalFeedAccessService.requireAdminFeed(id, requireCurrentUser());
@@ -2354,11 +2357,20 @@ public class HomeResource {
         feed.pollIntervalMinutes = pollIntervalMinutes == null ? 60 : pollIntervalMinutes;
         LogicalFeed previousLogicalFeed = feed.logicalFeed;
         feed.logicalFeed = logicalFeed;
+        configureSourceIntakeState(feed, intakeState);
         if (previousLogicalFeed != null) {
             paperGitSyncService.syncLogicalFeed(previousLogicalFeed);
         }
         paperGitSyncService.syncLogicalFeed(logicalFeed);
         return seeOther("/admin#feeds/" + logicalFeed.id + "/rss/" + id);
+    }
+
+    private void configureSourceIntakeState(Feed feed, String intakeState) {
+        try {
+            feed.configureIntakeState(intakeState);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new WebApplicationException(e.getMessage(), Response.Status.BAD_REQUEST);
+        }
     }
 
     @POST
@@ -4058,11 +4070,9 @@ public class HomeResource {
     }
 
     private void populateLogicalFeedDashboardStats(List<LogicalFeed> logicalFeeds) {
-        List<Long> logicalFeedIds = logicalFeeds.stream().map((logicalFeed) -> logicalFeed.id).toList();
-        Map<Long, Map<String, Long>> rssCounts = paperRepository.countRssByLogicalFeedAndStatus(logicalFeedIds);
+        Map<Long, Long> rssCounts = paperRepository.countRssIntakeByLogicalFeed(logicalFeeds);
         for (LogicalFeed logicalFeed : logicalFeeds) {
-            logicalFeed.recentNewPaperCount = rssCounts.getOrDefault(logicalFeed.id, Map.of())
-                    .getOrDefault(logicalFeed.initialPaperStatus(), 0L);
+            logicalFeed.recentNewPaperCount = rssCounts.getOrDefault(logicalFeed.id, 0L);
         }
     }
 
@@ -4327,7 +4337,7 @@ public class HomeResource {
             return false;
         }
         try {
-            String intakeStatus = paper.logicalFeed.initialPaperStatus();
+            String intakeStatus = paper.feed.initialPaperStatus();
             return WorkflowStateConfig.normalizeStateId(paper.status)
                     .equals(WorkflowStateConfig.normalizeStateId(intakeStatus));
         } catch (IllegalArgumentException | IllegalStateException e) {
@@ -4366,8 +4376,10 @@ public class HomeResource {
             LogicalFeed logicalFeed
     ) {
         boolean isNew = paper.status() != null
+                && logicalFeed.pollingIntakeStates().contains(WorkflowStateConfig.normalizeStateId(paper.status()))
                 && WorkflowStateConfig.normalizeStateId(paper.status()).equals(
-                        WorkflowStateConfig.normalizeStateId(logicalFeed.initialPaperStatus()))
+                        WorkflowStateConfig.normalizeStateId(paper.intakeState() == null || paper.intakeState().isBlank()
+                                ? logicalFeed.initialPaperStatus() : paper.intakeState()))
                 && paper.feedUrl() != null
                 && (paper.feedUrl().startsWith("http://") || paper.feedUrl().startsWith("https://"));
         Map<String, Object> item = new LinkedHashMap<>();
