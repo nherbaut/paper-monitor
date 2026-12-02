@@ -22,7 +22,6 @@ public class FeedPollingService {
     private static final int SUMMARY_MAX = 4000;
     private static final int AUTHORS_MAX = 1000;
     private static final int PUBLISHER_MAX = 255;
-    private static final int STATUS_MAX = 64;
 
     private final FeedRepository feedRepository;
     private final PaperRepository paperRepository;
@@ -103,6 +102,8 @@ public class FeedPollingService {
 
     private void pollFeed(Feed feed, Instant now) {
         try {
+            // Validate before fetching or inserting anything, including empty/duplicate-only polls.
+            String intakeState = feed.initialPaperStatus();
             Log.infof("Polling feed id=%d name=%s url=%s", feed.id, feed.name, feed.url);
             var body = feedFetcher.fetch(feed.url);
             var items = rssParser.parse(body);
@@ -128,7 +129,7 @@ public class FeedPollingService {
                 paper.authors = truncate(item.authors(), AUTHORS_MAX);
                 paper.publisher = truncate(item.publisher(), PUBLISHER_MAX);
                 paper.publishedOn = item.publishedOn();
-                paper.status = truncate(feed.initialPaperStatus(), STATUS_MAX);
+                paper.status = intakeState;
                 paper.discoveredAt = now;
                 paper.feed = feed;
                 paper.logicalFeed = feed.logicalFeed;

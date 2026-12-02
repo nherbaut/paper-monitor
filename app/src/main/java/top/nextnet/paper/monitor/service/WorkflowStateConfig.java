@@ -159,6 +159,15 @@ public final class WorkflowStateConfig {
         return states.stream().map(State::id).toList();
     }
 
+    public List<String> pollingIntakeStates() {
+        return leafStates().stream().filter(state -> {
+            var requirements = requirementsFor(state);
+            return state.length() <= 64
+                    && (requirements.exclusionCriterion() == null || requirements.exclusionCriterion().minimum() == 0)
+                    && (requirements.inclusionCriteria() == null || requirements.inclusionCriteria().minimum() == 0);
+        }).toList();
+    }
+
     public boolean containsLeafState(String state) {
         return state != null && statesById.containsKey(normalizeStateId(state));
     }

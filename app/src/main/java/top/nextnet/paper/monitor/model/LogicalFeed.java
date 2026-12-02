@@ -143,6 +143,16 @@ public class LogicalFeed extends PanacheEntityBase {
         return workflowConfig().leafStates();
     }
 
+    public List<String> pollingIntakeStates() {
+        return workflowConfig().pollingIntakeStates();
+    }
+
+    public List<WorkflowStateConfig.State> pollingIntakeStateOptions() {
+        var workflow = workflowConfig();
+        var allowed = workflow.pollingIntakeStates();
+        return workflow.states().stream().filter(state -> allowed.contains(state.id())).toList();
+    }
+
     public List<String> topLevelWorkflowStateList() {
         return workflowConfig().topLevelStates();
     }

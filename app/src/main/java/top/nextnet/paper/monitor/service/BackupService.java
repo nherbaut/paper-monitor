@@ -315,6 +315,7 @@ public class BackupService {
             item.put("name", feed.name);
             item.put("url", feed.url);
             item.put("pollIntervalMinutes", feed.pollIntervalMinutes);
+            item.put("intakeState", feed.intakeState);
             item.put("lastPolledAt", feed.lastPolledAt == null ? null : feed.lastPolledAt.toString());
             item.put("lastError", feed.lastError);
             item.put("logicalFeedId", feed.logicalFeed.id);
@@ -535,6 +536,7 @@ public class BackupService {
             feed.name = stringValue(item.get("name"));
             feed.url = stringValue(item.get("url"));
             feed.pollIntervalMinutes = intValue(item.get("pollIntervalMinutes"));
+            feed.intakeState = stringValue(item.get("intakeState"));
             feed.lastPolledAt = instantValue(item.get("lastPolledAt"));
             feed.lastError = stringValue(item.get("lastError"));
             feed.logicalFeed = logicalFeedsByOldId.get(longValue(item.get("logicalFeedId")));

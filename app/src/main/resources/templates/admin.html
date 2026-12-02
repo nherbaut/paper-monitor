@@ -17,6 +17,7 @@
         }
 
         * { box-sizing: border-box; }
+        .source-intake-state { overflow-wrap: anywhere; }
 
         body {
             margin: 0;
@@ -1041,6 +1042,12 @@
                         </div>
                     </div>
                     <div class="paper-feed-tab-panel" data-paper-feed-tab-panel="rss" hidden>
+                        <template data-source-intake-options="{logicalFeed.id}">
+                            <option value="">Use paper-feed default ({logicalFeed.initialPaperStatus})</option>
+                            {#for state in logicalFeed.pollingIntakeStateOptions}
+                            <option value="{state.id}" title="{state.id}">{state.label} ({state.id})</option>
+                            {/for}
+                        </template>
                         <div data-rss-slot="{logicalFeed.id}"></div>
                     </div>
                 </div>
@@ -1108,6 +1115,12 @@
                 <input type="hidden" name="returnTo" data-rss-create-return-to>
                 <label>RSS feed name <input type="text" name="name" required data-scholar-name-field></label>
                 <label>RSS feed URL <input type="url" name="url" required data-scholar-url-field></label>
+                <label>New papers enter state
+                    <select name="intakeState" data-source-intake-create>
+                        <option value="">Use paper-feed default</option>
+                    </select>
+                </label>
+                <p class="meta">Applies to newly polled papers. States requiring classification reasons cannot be used for polling.</p>
                 <div class="poll-slider">
                     <input type="range" min="0" max="2" step="1" value="0" data-poll-slider data-poll-stored-minutes="1440">
                     <input type="hidden" name="pollIntervalMinutes" value="1440" data-poll-minutes>
@@ -1153,7 +1166,7 @@
                         <div class="management-meta-box">
                             <strong>Attachment</strong>
                             <p class="meta">Paper feed: {feed.logicalFeed.name}</p>
-                            <p class="meta">New paper state: {feed.logicalFeed.initialPaperStatus}</p>
+                            <p class="meta">New paper state: <span class="source-intake-state">{feed.intakeState ?: feed.logicalFeed.initialPaperStatus}</span></p>
                         </div>
                         <div class="management-meta-box">
                             <strong>Polling</strong>
@@ -1170,6 +1183,21 @@
                         <form action="/feeds/{feed.id}/update" method="post">
                             <input type="text" name="name" value="{feed.name}" required>
                             <input type="url" name="url" value="{feed.url}" required>
+                            <label>New papers enter state
+                                <select name="intakeState">
+                                    <option value="" {#if !feed.intakeState}selected{/if}>Use paper-feed default ({feed.logicalFeed.initialPaperStatus})</option>
+                                    {#if feed.intakeStateUnavailable}
+                                    <option value="{feed.intakeState}" selected>Unavailable: {feed.intakeState}</option>
+                                    {/if}
+                                    {#for state in feed.logicalFeed.pollingIntakeStateOptions}
+                                    <option value="{state.id}" title="{state.id}" {#if feed.intakeState == state.id}selected{/if}>{state.label} ({state.id})</option>
+                                    {/for}
+                                </select>
+                            </label>
+                            <p class="meta">Applies to newly polled papers. States requiring classification reasons cannot be used for polling.</p>
+                            {#if feed.intakeStateUnavailable}
+                            <p class="message error">The selected intake state is unavailable. Choose another state before polling.</p>
+                            {/if}
                             <div class="poll-slider">
                                 <input type="range" min="0" max="2" step="1" value="0" data-poll-slider data-poll-stored-minutes="{feed.pollIntervalMinutes}">
                                 <input type="hidden" name="pollIntervalMinutes" value="1440" data-poll-minutes>
@@ -2861,6 +2889,12 @@
         const createFeedId = rssFeedWorkspace.querySelector("[data-rss-create-logical-feed]");
         const createReturnTo = rssFeedWorkspace.querySelector("[data-rss-create-return-to]");
         if (createFeedId) createFeedId.value = logicalFeedId;
+        const intakeSelect = rssFeedWorkspace.querySelector("[data-source-intake-create]");
+        if (intakeSelect && intakeSelect.dataset.logicalFeedId !== logicalFeedId) {
+            const options = document.querySelector("template[data-source-intake-options='" + CSS.escape(logicalFeedId) + "']");
+            if (options) intakeSelect.replaceChildren(options.content.cloneNode(true));
+            intakeSelect.dataset.logicalFeedId = logicalFeedId;
+        }
         if (createReturnTo) createReturnTo.value = "/admin#feeds/" + encodeURIComponent(logicalFeedId) + "/rss";
     };
 

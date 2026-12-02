@@ -1,0 +1,51 @@
+// Run SourceIntakeResourceTest with -Dpaper-monitor.source-intake-browser-check=true and Playwright on NODE_PATH.
+const {chromium} = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+(async () => {
+    const base = process.env.PAPER_MONITOR_TEST_URL || 'http://localhost:8081';
+    const [feedId, sourceId] = process.argv.slice(2);
+    const other = 'IDENTIFICATION/OTHER_IDENTIFIED';
+    const output = path.resolve('target/browser-checks/source-intake');
+    await fs.mkdir(output, {recursive: true});
+    const browser = await chromium.launch({executablePath: '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox']});
+    try {
+        const context = await browser.newContext({viewport: {width: 1280, height: 900}});
+        await context.addCookies([{name: 'paper_monitor_session', value: process.env.PAPER_MONITOR_TEST_COOKIE, url: base}]);
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await page.route('**/api/scholar/**', route => route.fulfill({json: []}));
+        await page.goto(`${base}/admin#feeds/${feedId}/rss/${sourceId}`);
+        const editor = page.locator(`[data-rss-feed-editor="${sourceId}"]`);
+        await editor.waitFor({state: 'visible'});
+        const select = editor.locator('select[name="intakeState"]');
+        assert.equal(await select.inputValue(), other);
+        assert.equal(await select.locator('option[value="ELIGIBILITY/DATABASE_EXCLUDED"]').count(), 0);
+        await editor.screenshot({path: path.join(output, 'source-intake-state.png')});
+        await page.setViewportSize({width: 390, height: 844});
+        await editor.screenshot({path: path.join(output, 'source-intake-mobile.png')});
+        await select.selectOption('');
+        await Promise.all([page.waitForNavigation({waitUntil: 'domcontentloaded'}), editor.getByRole('button', {name: 'Save RSS feed'}).click()]);
+        await page.locator(`[data-rss-feed-editor="${sourceId}"]`).waitFor({state: 'visible'});
+        assert.equal(await select.inputValue(), '');
+        await select.selectOption(other);
+        await Promise.all([page.waitForNavigation({waitUntil: 'domcontentloaded'}), editor.getByRole('button', {name: 'Save RSS feed'}).click()]);
+        assert.equal(await select.inputValue(), other);
+        await page.locator('#rss-feed-workspace > details > summary').click();
+        const create = page.locator('form[data-rss-create-form]');
+        assert.equal(await create.locator('select[name="intakeState"]').inputValue(), '');
+        assert.equal(await create.locator(`option[value="${other}"]`).count(), 1);
+        await create.locator('select[name="intakeState"]').selectOption(other);
+        await create.locator('input[name="name"]').fill('Another gray literature source');
+        await create.locator('input[name="url"]').fill('https://example.org/reports.rss');
+        await Promise.all([page.waitForNavigation({waitUntil: 'domcontentloaded'}), create.getByRole('button', {name: 'Add RSS feed', exact: true}).click()]);
+        await page.reload();
+        assert.ok(await page.locator('[data-rss-feed-choice]').filter({hasText: 'Another gray literature source'}).count());
+        await page.locator('[data-rss-feed-choice]').filter({hasText: 'Another gray literature source'}).click();
+        const added = page.locator('[data-rss-feed-editor]:visible select[name="intakeState"]');
+        assert.equal(await added.inputValue(), other);
+        assert.deepEqual(errors, []);
+    } finally {await browser.close();}
+})().catch(error => {console.error(error); process.exitCode = 1;});
